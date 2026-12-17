@@ -1,0 +1,108 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Warm dirty-white / ivory surface polish for Light Mode */
+html:not(.dark) .bg-white {
+  background-color: #FCFBF8;
+}
+html:not(.dark) .border-slate-200\/80,
+html:not(.dark) .border-slate-200 {
+  border-color: #E5E0D5;
+}
+html:not(.dark) .border-slate-100 {
+  border-color: #ECE8DF;
+}
+html:not(.dark) .text-slate-900,
+html:not(.dark) .text-slate-800 {
+  color: #1C1917;
+}
+html:not(.dark) .text-slate-700,
+html:not(.dark) .text-slate-600 {
+  color: #44403C;
+}
+html:not(.dark) .text-slate-500,
+html:not(.dark) .text-slate-400 {
+  color: #78716C;
+}
+
+/* Premium Dark Mode surface & text polish */
+.dark .bg-white,
+.dark .bg-white\/95 {
+  background-color: #0E231B;
+}
+.dark .bg-\[\#E8F8F0\] {
+  background-color: rgba(16, 185, 129, 0.12);
+}
+.dark .bg-\[\#FFF1F2\] {
+  background-color: rgba(244, 63, 94, 0.12);
+}
+.dark .bg-\[\#F3E8FF\] {
+  background-color: rgba(168, 85, 247, 0.12);
+}
+.dark .bg-slate-100 {
+  background-color: #132F25;
+}
+.dark .bg-slate-50\/50,
+.dark .bg-slate-50 {
+  background-color: #0B1D16;
+}
+.dark .border-slate-200\/80,
+.dark .border-slate-200,
+.dark .border-slate-100 {
+  border-color: rgba(16, 185, 129, 0.18);
+}
+.dark .text-slate-900,
+.dark .text-slate-800 {
+  color: #F0FDF4;
+}
+.dark .text-slate-700,
+.dark .text-slate-600 {
+  color: #A7F3D0;
+}
+.dark .text-slate-500,
+.dark .text-slate-400 {
+  color: rgba(167, 243, 208, 0.65);
+}
+.dark input,
+.dark select {
+  background-color: #081510;
+  color: #F0FDF4;
+  border-color: rgba(16, 185, 129, 0.25);
+}
+
+@layer base {
+  :root {
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-display: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    letter-spacing: -0.01em;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.025em;
+  }
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
