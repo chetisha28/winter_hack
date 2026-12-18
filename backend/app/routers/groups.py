@@ -1,0 +1,207 @@
+"""Group, group-member, and group-balance routes."""
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session, joinedload
+
+from app.database import get_db
+from app.models import Expense, ExpenseSplit, Group, GroupMember, User
+from app.routers.auth import get_current_user
+from app.schemas import (
+    ExpenseResponse,
+    ExpenseSplitResponse,
+    GroupBalancesResponse,
+    GroupCreateRequest,
+    GroupDetailResponse,
+    GroupMemberAddRequest,
+    GroupMemberResponse,
+    GroupSummaryResponse,
+)
+from app.services.settlement import (
+    build_group_summary,
+    calculate_group_balances,
+    require_group_member,
+)
+
+router = APIRouter(prefix="/groups", tags=["Groups"])
+
+
+@router.post("", response_model=GroupSummaryResponse, status_code=status.HTTP_201_CREATED)
+def create_group(
+    payload: GroupCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> GroupSummaryResponse:
+    group = Group(
+        name=payload.name.strip(),
+        cover_image=payload.cover_image,
+        created_by_id=current_user.id,
+    )
+    db.add(group)
+    db.flush()
+    db.add(GroupMember(group_id=group.id, user_id=current_user.id))
+    db.commit()
+    db.refresh(group)
+    return build_group_summary(db, group, current_user.id)
+
+
+@router.get("", response_model=list[GroupSummaryResponse], status_code=status.HTTP_200_OK)
+def list_groups(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[GroupSummaryResponse]:
+    groups = db.scalars(
+        select(Group)
+        .join(GroupMember, GroupMember.group_id == Group.id)
+        .where(GroupMember.user_id == current_user.id)
+        .order_by(Group.created_at.desc())
+    ).all()
+    return [build_group_summary(db, group, current_user.id) for group in groups]
+
+
+@router.get(
+    "/{group_id}", response_model=GroupDetailResponse, status_code=status.HTTP_200_OK
+)
+def get_group(
+    group_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> GroupDetailResponse:
+    group = require_group_member(db, group_id, current_user.id)
+    summary = build_group_summary(db, group, current_user.id)
+
+    expenses = (
+        db.scalars(
+            select(Expense)
+            .options(
+                joinedload(Expense.paid_by),
+                joinedload(Expense.splits).joinedload(ExpenseSplit.user),
+            )
+            .where(Expense.group_id == group_id)
+            .order_by(Expense.created_at.desc(), Expense.id.desc())
+        )
+        .unique()
+        .all()
+    )
+
+    expense_items = [
+        ExpenseResponse(
+            id=exp.id,
+            group_id=exp.group_id,
+            title=exp.title,
+            amount_paise=exp.amount_paise,
+            paid_by_id=exp.paid_by_id,
+            paid_by_name=exp.paid_by.name,
+            category=exp.category,
+            split_type=exp.split_type,
+            created_at=exp.created_at,
+            splits=[
+                ExpenseSplitResponse(
+                    user_id=s.user_id,
+                    user_name=s.user.name,
+                    share_paise=s.share_paise,
+                )
+                for s in exp.splits
+            ],
+        )
+        for exp in expenses
+    ]
+
+    return GroupDetailResponse(**summary.model_dump(), expenses=expense_items)
+
+
+@router.post(
+    "/{group_id}/members",
+    response_model=GroupMemberResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_member(
+    group_id: int,
+    payload: GroupMemberAddRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> GroupMemberResponse:
+    require_group_member(db, group_id, current_user.id)
+
+    target_user = db.scalar(
+        select(User).where(User.email == payload.email.lower().strip())
+    )
+    if target_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No registered user found with this email",
+        )
+
+    existing = db.scalar(
+        select(GroupMember).where(
+            GroupMember.group_id == group_id,
+            GroupMember.user_id == target_user.id,
+        )
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="User is already a member of this group",
+        )
+
+    membership = GroupMember(group_id=group_id, user_id=target_user.id)
+    db.add(membership)
+    db.commit()
+    db.refresh(membership)
+
+    return GroupMemberResponse(
+        id=target_user.id,
+        name=target_user.name,
+        email=target_user.email,
+        avatar_url=target_user.avatar_url,
+        joined_at=membership.joined_at,
+    )
+
+
+@router.get(
+    "/{group_id}/members",
+    response_model=list[GroupMemberResponse],
+    status_code=status.HTTP_200_OK,
+)
+def list_members(
+    group_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[GroupMemberResponse]:
+    require_group_member(db, group_id, current_user.id)
+    memberships = db.scalars(
+        select(GroupMember)
+        .options(joinedload(GroupMember.user))
+        .where(GroupMember.group_id == group_id)
+        .order_by(GroupMember.joined_at.asc())
+    ).all()
+
+    return [
+        GroupMemberResponse(
+            id=m.user.id,
+            name=m.user.name,
+            email=m.user.email,
+            avatar_url=m.user.avatar_url,
+            joined_at=m.joined_at,
+        )
+        for m in memberships
+    ]
+
+
+@router.get(
+    "/{group_id}/balances",
+    response_model=GroupBalancesResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_balances(
+    group_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> GroupBalancesResponse:
+    group = require_group_member(db, group_id, current_user.id)
+    balances = calculate_group_balances(db, group.id)
+    return GroupBalancesResponse(
+        group_id=group.id,
+        group_name=group.name,
+        balances=balances,
+    )

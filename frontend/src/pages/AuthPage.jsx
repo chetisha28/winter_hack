@@ -1,21 +1,42 @@
 import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, Mail, Lock, User } from 'lucide-react';
 import Logo from '../components/Logo';
+import { useAuth } from '../context/AuthContext';
 
 export default function AuthPage() {
   const [searchParams] = useSearchParams();
   const [isSignup, setIsSignup] = useState(searchParams.get('mode') === 'signup');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
-  const [email, setEmail] = useState('garv@example.com');
-  const [password, setPassword] = useState('••••••••');
-  const [name, setName] = useState('Garv Sharma');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
+  const { user, login, register } = useAuth();
 
-  const handleSubmit = (e) => {
+  if (user) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    navigate('/dashboard');
+    setError('');
+    setSubmitting(true);
+    try {
+      if (isSignup) {
+        await register(name, email, password);
+      } else {
+        await login(email, password);
+      }
+      navigate('/dashboard');
+    } catch (err) {
+      setError(err.message || 'Authentication failed');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -77,7 +98,7 @@ export default function AuthPage() {
           <div className="space-y-2.5">
             <button
               type="button"
-              onClick={() => navigate('/dashboard')}
+              onClick={() => setError('Social sign-in is not configured yet. Please use email and password.')}
               className="w-full py-2.5 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-medium text-slate-700 flex items-center justify-center gap-2.5 transition"
             >
               <span className="font-bold text-base">G</span>
@@ -85,7 +106,7 @@ export default function AuthPage() {
             </button>
             <button
               type="button"
-              onClick={() => navigate('/dashboard')}
+              onClick={() => setError('Social sign-in is not configured yet. Please use email and password.')}
               className="w-full py-2.5 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-medium text-slate-700 flex items-center justify-center gap-2.5 transition"
             >
               <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
@@ -103,6 +124,12 @@ export default function AuthPage() {
               <span className="bg-white px-3 text-slate-400">or</span>
             </div>
           </div>
+
+          {error && (
+            <div className="mb-4 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+              {error}
+            </div>
+          )}
 
           {/* Email / Password Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -153,6 +180,7 @@ export default function AuthPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
+                  minLength={isSignup ? 6 : 1}
                   className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
                   required
                 />
@@ -192,9 +220,10 @@ export default function AuthPage() {
 
             <button
               type="submit"
-              className="w-full py-2.5 rounded-xl bg-[#059669] hover:bg-[#047857] text-white font-semibold text-sm shadow-md shadow-emerald-600/20 transition"
+              disabled={submitting}
+              className="w-full py-2.5 rounded-xl bg-[#059669] hover:bg-[#047857] disabled:opacity-60 text-white font-semibold text-sm shadow-md shadow-emerald-600/20 transition"
             >
-              {isSignup ? 'Sign Up' : 'Log In'}
+              {submitting ? 'Please wait...' : isSignup ? 'Sign Up' : 'Log In'}
             </button>
           </form>
 
@@ -202,7 +231,10 @@ export default function AuthPage() {
             {isSignup ? 'Already have an account?' : "Don't have an account?"}{' '}
             <button
               type="button"
-              onClick={() => setIsSignup(!isSignup)}
+              onClick={() => {
+                setError('');
+                setIsSignup(!isSignup);
+              }}
               className="text-emerald-600 hover:text-emerald-700 font-semibold"
             >
               {isSignup ? 'Log in' : 'Sign up'}

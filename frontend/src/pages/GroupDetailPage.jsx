@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -8,15 +8,80 @@ import {
   TrendingUp,
   Utensils,
   Car,
+  X,
 } from 'lucide-react';
-import { groupsData } from '../data/mockData';
+import { api, avatarFor, formatINR, timeAgo } from '../api/client';
+
+const DEFAULT_GROUP_COVER =
+  'https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?w=800&auto=format&fit=crop&q=80';
 
 export default function GroupDetailPage() {
   const { groupId } = useParams();
   const [activeTab, setActiveTab] = useState('overview');
+  const [group, setGroup] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteError, setInviteError] = useState('');
+  const [inviting, setInviting] = useState(false);
 
-  const group =
-    groupsData.find((g) => g.id === groupId) || groupsData[0];
+  const loadGroup = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await api.get(`/groups/${groupId}`);
+      setGroup(data);
+    } catch (err) {
+      setError(err.message || 'Failed to load group details');
+    } finally {
+      setLoading(false);
+    }
+  }, [groupId]);
+
+  useEffect(() => {
+    loadGroup();
+  }, [loadGroup]);
+
+  const handleInvite = async (e) => {
+    e.preventDefault();
+    setInviteError('');
+    setInviting(true);
+    try {
+      await api.post(`/groups/${groupId}/members`, { email: inviteEmail.trim() });
+      setInviteEmail('');
+      setShowInviteModal(false);
+      await loadGroup();
+    } catch (err) {
+      setInviteError(err.message || 'Failed to add member');
+    } finally {
+      setInviting(false);
+    }
+  };
+
+  if (loading) {
+    return <p className="text-sm text-slate-500">Loading group details...</p>;
+  }
+
+  if (error || !group) {
+    return (
+      <div className="space-y-4">
+        <Link
+          to="/groups"
+          className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 transition"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to Groups
+        </Link>
+        <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-medium text-rose-700">
+          {error || 'Group not found'}
+        </div>
+      </div>
+    );
+  }
+
+  const expenses = group.expenses || [];
+  const members = group.members || [];
 
   return (
     <div className="space-y-6">
@@ -31,7 +96,7 @@ export default function GroupDetailPage() {
       {/* Cover Banner */}
       <div className="relative rounded-3xl overflow-hidden h-44 sm:h-52 shadow-sm">
         <img
-          src={group.coverImage}
+          src={group.cover_image || DEFAULT_GROUP_COVER}
           alt={group.name}
           className="w-full h-full object-cover"
         />
@@ -40,14 +105,14 @@ export default function GroupDetailPage() {
         <div className="absolute inset-x-0 bottom-0 p-5 sm:p-6 flex flex-wrap items-end justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <img
-              src={group.members[0]?.avatar}
+              src={avatarFor(members[0]?.name || group.name, members[0]?.avatar_url)}
               alt={group.name}
               className="w-12 h-12 rounded-2xl object-cover border-2 border-white shadow-md"
             />
             <div className="text-white">
               <h1 className="text-xl sm:text-2xl font-bold">{group.name}</h1>
               <p className="text-xs text-slate-200">
-                {group.membersCount} members · {group.expensesCount} expenses
+                {group.members_count} members · {group.expenses_count} expenses
               </p>
             </div>
           </div>
@@ -55,13 +120,17 @@ export default function GroupDetailPage() {
           <div className="flex items-center gap-2.5">
             <button
               type="button"
+              onClick={() => {
+                setInviteError('');
+                setShowInviteModal(true);
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/95 hover:bg-white text-slate-800 text-xs font-semibold shadow-sm transition"
             >
               <UserPlus className="w-3.5 h-3.5" />
               Invite Members
             </button>
             <Link
-              to="/add-expense"
+              to={`/add-expense?groupId=${group.id}`}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold shadow-sm transition"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -101,7 +170,7 @@ export default function GroupDetailPage() {
               <div>
                 <p className="text-xs font-medium text-slate-600">Total Expenses</p>
                 <p className="text-2xl font-extrabold text-slate-900">
-                  ₹{group.totalExpenses.toLocaleString('en-IN')}
+                  ₹{formatINR(group.total_expenses_paise)}
                 </p>
               </div>
             </div>
@@ -112,10 +181,14 @@ export default function GroupDetailPage() {
               </div>
               <div>
                 <p className="text-xs font-medium text-slate-600">Your Balance</p>
-                <p className="text-2xl font-extrabold text-[#059669]">
-                  {group.balance >= 0
-                    ? `+₹${group.balance}`
-                    : `-₹${Math.abs(group.balance)}`}
+                <p
+                  className={`text-2xl font-extrabold ${
+                    group.my_balance_paise >= 0 ? 'text-[#059669]' : 'text-rose-600'
+                  }`}
+                >
+                  {group.my_balance_paise >= 0
+                    ? `+₹${formatINR(group.my_balance_paise)}`
+                    : `-₹${formatINR(Math.abs(group.my_balance_paise))}`}
                 </p>
               </div>
             </div>
@@ -137,31 +210,37 @@ export default function GroupDetailPage() {
             </div>
 
             <div className="divide-y divide-slate-100">
-              {group.activities.map((item) => (
-                <div
-                  key={item.id}
-                  className="py-3.5 flex items-center justify-between gap-4"
-                >
-                  <div className="flex items-center gap-3.5">
-                    <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center">
-                      {item.category === 'transport' ? (
-                        <Car className="w-4 h-4" />
-                      ) : (
-                        <Utensils className="w-4 h-4" />
-                      )}
+              {expenses.length === 0 ? (
+                <p className="py-4 text-xs text-slate-500">No expenses added yet.</p>
+              ) : (
+                expenses.map((item) => (
+                  <div
+                    key={item.id}
+                    className="py-3.5 flex items-center justify-between gap-4"
+                  >
+                    <div className="flex items-center gap-3.5">
+                      <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center">
+                        {item.category === 'transport' ? (
+                          <Car className="w-4 h-4" />
+                        ) : (
+                          <Utensils className="w-4 h-4" />
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">
+                          {item.title}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          ₹{formatINR(item.amount_paise)} · by {item.paid_by_name}
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-sm font-semibold text-slate-900">
-                        {item.title}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        ₹{item.amount.toLocaleString('en-IN')} · by {item.paidBy}
-                      </p>
-                    </div>
+                    <span className="text-xs text-slate-400">
+                      {timeAgo(item.created_at)}
+                    </span>
                   </div>
-                  <span className="text-xs text-slate-400">{item.time}</span>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -169,44 +248,112 @@ export default function GroupDetailPage() {
 
       {activeTab === 'expenses' && (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-5 divide-y divide-slate-100">
-          {group.activities.map((item) => (
-            <div
-              key={item.id}
-              className="py-3.5 flex items-center justify-between"
-            >
-              <div>
-                <p className="text-sm font-semibold text-slate-900">{item.title}</p>
-                <p className="text-xs text-slate-500">Paid by {item.paidBy}</p>
+          {expenses.length === 0 ? (
+            <p className="py-4 text-xs text-slate-500">No expenses added yet.</p>
+          ) : (
+            expenses.map((item) => (
+              <div
+                key={item.id}
+                className="py-3.5 flex items-center justify-between"
+              >
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">{item.title}</p>
+                  <p className="text-xs text-slate-500">
+                    Paid by {item.paid_by_name} · {item.split_type} split
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-sm font-bold text-slate-900">
+                    ₹{formatINR(item.amount_paise)}
+                  </p>
+                  <p className="text-xs text-slate-400">{timeAgo(item.created_at)}</p>
+                </div>
               </div>
-              <div className="text-right">
-                <p className="text-sm font-bold text-slate-900">
-                  ₹{item.amount.toLocaleString('en-IN')}
-                </p>
-                <p className="text-xs text-slate-400">{item.time}</p>
+            ))
+          )}
+        </div>
+      )}
+
+      {activeTab === 'members' && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-5 grid sm:grid-cols-2 gap-4">
+          {members.map((m) => (
+            <div
+              key={m.id}
+              className="flex items-center gap-3 p-3 rounded-xl border border-slate-100"
+            >
+              <img
+                src={avatarFor(m.name, m.avatar_url)}
+                alt={m.name}
+                className="w-10 h-10 rounded-full object-cover"
+              />
+              <div>
+                <p className="text-sm font-semibold text-slate-900">{m.name}</p>
+                <p className="text-xs text-slate-500">{m.email}</p>
               </div>
             </div>
           ))}
         </div>
       )}
 
-      {activeTab === 'members' && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-5 grid sm:grid-cols-2 gap-4">
-          {group.members.map((m) => (
-            <div
-              key={m.id}
-              className="flex items-center gap-3 p-3 rounded-xl border border-slate-100"
-            >
-              <img
-                src={m.avatar}
-                alt={m.name}
-                className="w-10 h-10 rounded-full object-cover"
-              />
-              <div>
-                <p className="text-sm font-semibold text-slate-900">{m.fullName}</p>
-                <p className="text-xs text-slate-500">{m.email}</p>
+      {/* Invite Member Modal */}
+      {showInviteModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                  <UserPlus className="w-5 h-5" />
+                </div>
+                <h2 className="text-lg font-bold text-slate-900">Add Group Member</h2>
               </div>
+              <button
+                type="button"
+                onClick={() => setShowInviteModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-          ))}
+
+            {inviteError && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                {inviteError}
+              </div>
+            )}
+
+            <form onSubmit={handleInvite} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Member Email (must be registered)
+                </label>
+                <input
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="friend@example.com"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                  required
+                />
+              </div>
+
+              <div className="flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowInviteModal(false)}
+                  className="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={inviting}
+                  className="px-4 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] disabled:opacity-60 text-white text-sm font-semibold"
+                >
+                  {inviting ? 'Adding...' : 'Add Member'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>
