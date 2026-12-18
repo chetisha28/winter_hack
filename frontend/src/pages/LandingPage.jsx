@@ -13,7 +13,6 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import Logo from '../components/Logo';
-import { membersList } from '../data/mockData';
 
 export default function LandingPage() {
   const [openFaq, setOpenFaq] = useState(0);
@@ -126,17 +125,17 @@ export default function LandingPage() {
         <div className="relative flex justify-center items-center py-6">
           {/* Floating member avatars */}
           <img
-            src={membersList[0].avatar}
+            src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=160&auto=format&fit=crop&q=80"
             alt="Member"
             className="hidden sm:block w-14 h-14 rounded-full object-cover border-2 border-emerald-400 shadow-lg absolute top-6 left-8 lg:left-6 animate-pulse"
           />
           <img
-            src={membersList[1].avatar}
+            src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=160&auto=format&fit=crop&q=80"
             alt="Member"
             className="hidden sm:block w-14 h-14 rounded-full object-cover border-2 border-emerald-400 shadow-lg absolute top-16 right-4 lg:right-2"
           />
           <img
-            src={membersList[2].avatar}
+            src="https://images.unsplash.com/photo-1599566150163-29194dcaad36?w=160&auto=format&fit=crop&q=80"
             alt="Member"
             className="hidden sm:block w-12 h-12 rounded-full object-cover border-2 border-teal-300 shadow-lg absolute bottom-20 left-4"
           />
@@ -363,9 +362,8 @@ export default function LandingPage() {
                     {item.q}
                   </span>
                   <ChevronDown
-                    className={`w-4 h-4 text-emerald-300 shrink-0 transition-transform ${
-                      isOpen ? 'rotate-180' : ''
-                    }`}
+                    className={`w-4 h-4 text-emerald-300 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''
+                      }`}
                   />
                 </button>
                 {isOpen && (

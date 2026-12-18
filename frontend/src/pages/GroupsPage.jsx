@@ -1,34 +1,57 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { Plus, ArrowRight, Users, X } from 'lucide-react';
-import { groupsData } from '../data/mockData';
+import { api, avatarFor, formatINR } from '../api/client';
+
+const DEFAULT_GROUP_COVER =
+  'https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?w=800&auto=format&fit=crop&q=80';
 
 export default function GroupsPage() {
   const { searchQuery = '' } = useOutletContext() || {};
-  const [groups, setGroups] = useState(groupsData);
+  const [groups, setGroups] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/groups')
+      .then((data) => {
+        if (active) setGroups(data || []);
+      })
+      .catch((err) => {
+        if (active) setError(err.message || 'Failed to load groups');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const filtered = groups.filter((g) =>
     g.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const handleCreateGroup = (e) => {
+  const handleCreateGroup = async (e) => {
     e.preventDefault();
     if (!newGroupName.trim()) return;
-    const created = {
-      ...groupsData[0],
-      id: newGroupName.toLowerCase().replace(/\s+/g, '-') + '-' + Date.now(),
-      name: newGroupName.trim(),
-      membersCount: 1,
-      expensesCount: 0,
-      totalExpenses: 0,
-      balance: 0,
-      activities: [],
-    };
-    setGroups([created, ...groups]);
-    setNewGroupName('');
-    setShowModal(false);
+    setError('');
+    setCreating(true);
+    try {
+      const created = await api.post('/groups', { name: newGroupName.trim() });
+      setGroups((prev) => [created, ...prev]);
+      setNewGroupName('');
+      setShowModal(false);
+    } catch (err) {
+      setError(err.message || 'Failed to create group');
+    } finally {
+      setCreating(false);
+    }
   };
 
   return (
@@ -51,60 +74,72 @@ export default function GroupsPage() {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filtered.map((group) => {
-          const isPositive = group.balance >= 0;
-          return (
-            <Link
-              key={group.id}
-              to={`/groups/${group.id}`}
-              className="group bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs hover:shadow-md hover:border-emerald-200 transition-all"
-            >
-              <div className="h-36 overflow-hidden">
-                <img
-                  src={group.coverImage}
-                  alt={group.name}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-              </div>
-              <div className="p-4 space-y-3">
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base">
-                    {group.name}
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    {group.membersCount} members · {group.expensesCount} expenses
-                  </p>
+      {error && (
+        <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-medium text-rose-700">
+          {error}
+        </div>
+      )}
+
+      {!loading && filtered.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-center text-sm text-slate-500">
+          No groups found. Click &quot;New Group&quot; to get started.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filtered.map((group) => {
+            const isPositive = group.my_balance_paise >= 0;
+            return (
+              <Link
+                key={group.id}
+                to={`/groups/${group.id}`}
+                className="group bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs hover:shadow-md hover:border-emerald-200 transition-all"
+              >
+                <div className="h-36 overflow-hidden">
+                  <img
+                    src={group.cover_image || DEFAULT_GROUP_COVER}
+                    alt={group.name}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
                 </div>
-
-                <p
-                  className={`text-xs font-semibold ${
-                    isPositive ? 'text-[#059669]' : 'text-rose-600'
-                  }`}
-                >
-                  {isPositive
-                    ? `You're owed ₹${group.balance}`
-                    : `You owe ₹${Math.abs(group.balance)}`}
-                </p>
-
-                <div className="flex items-center justify-between pt-1">
-                  <div className="flex -space-x-2">
-                    {group.members.map((m) => (
-                      <img
-                        key={m.id}
-                        src={m.avatar}
-                        alt={m.name}
-                        className="w-7 h-7 rounded-full object-cover border-2 border-white"
-                      />
-                    ))}
+                <div className="p-4 space-y-3">
+                  <div>
+                    <h3 className="font-bold text-slate-900 text-base">
+                      {group.name}
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {group.members_count} members · {group.expenses_count} expenses
+                    </p>
                   </div>
-                  <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition" />
+
+                  <p
+                    className={`text-xs font-semibold ${
+                      isPositive ? 'text-[#059669]' : 'text-rose-600'
+                    }`}
+                  >
+                    {isPositive
+                      ? `You're owed ₹${formatINR(group.my_balance_paise)}`
+                      : `You owe ₹${formatINR(Math.abs(group.my_balance_paise))}`}
+                  </p>
+
+                  <div className="flex items-center justify-between pt-1">
+                    <div className="flex -space-x-2">
+                      {group.members.slice(0, 4).map((m) => (
+                        <img
+                          key={m.id}
+                          src={avatarFor(m.name, m.avatar_url)}
+                          alt={m.name}
+                          className="w-7 h-7 rounded-full object-cover border-2 border-white"
+                        />
+                      ))}
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition" />
+                  </div>
                 </div>
-              </div>
-            </Link>
-          );
-        })}
-      </div>
+              </Link>
+            );
+          })}
+        </div>
+      )}
 
       {/* Create Group Modal */}
       {showModal && (
@@ -151,9 +186,10 @@ export default function GroupsPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-sm font-semibold"
+                  disabled={creating}
+                  className="px-4 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] disabled:opacity-60 text-white text-sm font-semibold"
                 >
-                  Create Group
+                  {creating ? 'Creating...' : 'Create Group'}
                 </button>
               </div>
             </form>

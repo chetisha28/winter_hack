@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -14,8 +14,9 @@ import {
   ChevronLeft,
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext';
+import { api, avatarFor, formatINR, timeAgo } from '../api/client';
 import Logo from './Logo';
-import { currentUser } from '../data/mockData';
 
 const navItems = [
   { to: '/dashboard', label: 'Dashboard', mobileLabel: 'Home', icon: LayoutDashboard },
@@ -27,33 +28,43 @@ const navItems = [
 
 export default function AppLayout() {
   const { darkMode, setDarkMode } = useTheme();
+  const { user, logout } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
   const [showNotifications, setShowNotifications] = useState(false);
-  const [notifications, setNotifications] = useState([
-    {
-      id: 'n1',
-      title: 'Sister added "Cab Booking" (₹600)',
-      subtitle: 'Goa Trip · 2h ago',
-      unread: true,
-    },
-    {
-      id: 'n2',
-      title: 'Friend settled ₹200 with you',
-      subtitle: 'Settlements · 5h ago',
-      unread: true,
-    },
-    {
-      id: 'n3',
-      title: 'Kabir added "Wi-Fi & Electricity Bill"',
-      subtitle: 'Hostel Room · 1d ago',
-      unread: false,
-    },
-  ]);
+  const [notifications, setNotifications] = useState([]);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/dashboard')
+      .then((data) => {
+        if (!active) return;
+        const items = (data?.recent_activities || []).slice(0, 4).map((act) => ({
+          id: String(act.id),
+          title: `${act.paid_by_name} added "${act.title}" (₹${formatINR(act.amount_paise)})`,
+          subtitle: `${act.group_name} · ${timeAgo(act.created_at)}`,
+          unread: true,
+        }));
+        setNotifications(items);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
   const markAllRead = () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+  };
+
+  const firstName = (user?.name || 'User').split(' ')[0];
+  const avatarSrc = avatarFor(user?.name, user?.avatar_url);
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login');
   };
 
   return (
@@ -119,7 +130,7 @@ export default function AppLayout() {
 
           <button
             type="button"
-            onClick={() => navigate('/login')}
+            onClick={handleLogout}
             className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-600 dark:text-emerald-100/70 hover:bg-rose-50 dark:hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 transition"
           >
             <LogOut className="w-4 h-4" />
@@ -181,23 +192,27 @@ export default function AppLayout() {
                 </div>
 
                 <div className="divide-y divide-slate-100 dark:divide-emerald-900/40">
-                  {notifications.map((n) => (
-                    <div key={n.id} className="py-2.5 flex items-start gap-2.5">
-                      <span
-                        className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
-                          n.unread ? 'bg-emerald-500' : 'bg-transparent'
-                        }`}
-                      />
-                      <div>
-                        <p className="text-xs font-semibold text-slate-800 dark:text-emerald-50">
-                          {n.title}
-                        </p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          {n.subtitle}
-                        </p>
+                  {notifications.length === 0 ? (
+                    <p className="py-3 text-xs text-slate-400">No recent activity yet.</p>
+                  ) : (
+                    notifications.map((n) => (
+                      <div key={n.id} className="py-2.5 flex items-start gap-2.5">
+                        <span
+                          className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
+                            n.unread ? 'bg-emerald-500' : 'bg-transparent'
+                          }`}
+                        />
+                        <div>
+                          <p className="text-xs font-semibold text-slate-800 dark:text-emerald-50">
+                            {n.title}
+                          </p>
+                          <p className="text-[11px] text-slate-400 mt-0.5">
+                            {n.subtitle}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </div>
             )}
@@ -208,12 +223,12 @@ export default function AppLayout() {
               className="flex items-center gap-2.5 p-1 pr-2 rounded-full bg-white dark:bg-[#0F261E] border border-slate-200/80 dark:border-emerald-800/40 hover:border-emerald-300 dark:hover:border-emerald-500/50 transition"
             >
               <img
-                src={currentUser.avatar}
-                alt={currentUser.name}
+                src={avatarSrc}
+                alt={user?.name || 'User'}
                 className="w-8 h-8 rounded-full object-cover"
               />
               <span className="hidden lg:inline text-sm font-medium text-slate-700 dark:text-emerald-50">
-                {currentUser.firstName}
+                {firstName}
               </span>
             </button>
           </div>

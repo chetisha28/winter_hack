@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import {
   Users,
@@ -9,18 +10,47 @@ import {
   Utensils,
   Car,
 } from 'lucide-react';
-import { currentUser, groupsData, settlementsData } from '../data/mockData';
+import { api, avatarFor, formatINR, timeAgo } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+
+const DEFAULT_GROUP_COVER =
+  'https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?w=800&auto=format&fit=crop&q=80';
 
 export default function DashboardPage() {
   const { searchQuery = '' } = useOutletContext() || {};
+  const { user } = useAuth();
+  const [dashboard, setDashboard] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const filteredGroups = groupsData.filter((g) =>
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/dashboard')
+      .then((data) => {
+        if (active) setDashboard(data);
+      })
+      .catch((err) => {
+        if (active) setError(err.message || 'Failed to load dashboard');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const firstName = (dashboard?.user?.name || user?.name || 'there').split(' ')[0];
+  const groups = dashboard?.groups || [];
+  const filteredGroups = groups.filter((g) =>
     g.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
-
-  const recentActivities = groupsData.flatMap((g) =>
-    g.activities.slice(0, 2).map((a) => ({ ...a, groupName: g.name }))
-  ).slice(0, 4);
+  const recentActivities = dashboard?.recent_activities || [];
+  const netBalancePaise = dashboard?.net_balance_paise || 0;
+  const totalPaidPaise = dashboard?.total_paid_paise || 0;
+  const activeGroupsCount = dashboard?.active_groups_count || 0;
+  const pendingSettlementsCount = dashboard?.pending_settlements_count || 0;
 
   return (
     <div className="space-y-8">
@@ -28,7 +58,7 @@ export default function DashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Good morning, {currentUser.firstName}
+            Good morning, {firstName}
           </h1>
           <p className="text-sm text-slate-500 dark:text-emerald-200/60 mt-1">
             Here&apos;s your expense &amp; settlement overview
@@ -53,6 +83,12 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {error && (
+        <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-medium text-rose-700">
+          {error}
+        </div>
+      )}
+
       {/* Refined KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
         <div className="rounded-2xl bg-white dark:bg-[#0F261E] border border-slate-200/80 dark:border-emerald-800/40 p-5 shadow-2xs space-y-3">
@@ -66,7 +102,7 @@ export default function DashboardPage() {
           </div>
           <div className="flex items-baseline justify-between">
             <p className="text-3xl font-extrabold tracking-tight tabular-nums text-slate-900 dark:text-white">
-              3
+              {loading ? '—' : activeGroupsCount}
             </p>
             <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-[#059669] dark:text-emerald-300">
               All active
@@ -85,10 +121,10 @@ export default function DashboardPage() {
           </div>
           <div className="flex items-baseline justify-between">
             <p className="text-3xl font-extrabold tracking-tight tabular-nums text-slate-900 dark:text-white">
-              ₹8,450
+              {loading ? '—' : `₹${formatINR(totalPaidPaise)}`}
             </p>
             <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-300">
-              This month
+              All time
             </span>
           </div>
         </div>
@@ -103,11 +139,19 @@ export default function DashboardPage() {
             </div>
           </div>
           <div className="flex items-baseline justify-between">
-            <p className="text-3xl font-extrabold tracking-tight tabular-nums text-[#059669] dark:text-emerald-400">
-              +₹1,250
+            <p
+              className={`text-3xl font-extrabold tracking-tight tabular-nums ${
+                netBalancePaise >= 0
+                  ? 'text-[#059669] dark:text-emerald-400'
+                  : 'text-rose-600 dark:text-rose-400'
+              }`}
+            >
+              {loading
+                ? '—'
+                : `${netBalancePaise >= 0 ? '+' : '-'}₹${formatINR(Math.abs(netBalancePaise))}`}
             </p>
             <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-[#059669] dark:text-emerald-300">
-              You&apos;re owed
+              {netBalancePaise >= 0 ? "You're owed" : 'You owe'}
             </span>
           </div>
         </div>
@@ -130,60 +174,69 @@ export default function DashboardPage() {
             </Link>
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-4">
-            {filteredGroups.map((group) => {
-              const isPositive = group.balance >= 0;
-              return (
-                <Link
-                  key={group.id}
-                  to={`/groups/${group.id}`}
-                  className="group bg-white dark:bg-[#0F261E] rounded-2xl border border-slate-200/80 dark:border-emerald-800/40 overflow-hidden shadow-2xs hover:shadow-md hover:border-emerald-300 dark:hover:border-emerald-500/40 transition-all"
-                >
-                  <div className="h-28 overflow-hidden relative">
-                    <img
-                      src={group.coverImage}
-                      alt={group.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
-                    <span
-                      className={`absolute bottom-2.5 right-2.5 text-[11px] font-semibold px-2.5 py-1 rounded-full backdrop-blur-md ${
-                        isPositive
-                          ? 'bg-emerald-500/90 text-white'
-                          : 'bg-rose-500/90 text-white'
-                      }`}
-                    >
-                      {isPositive
-                        ? `+₹${group.balance}`
-                        : `-₹${Math.abs(group.balance)}`}
-                    </span>
-                  </div>
-
-                  <div className="p-4 flex items-center justify-between gap-3">
-                    <div>
-                      <h3 className="font-bold text-slate-900 dark:text-white text-sm">
-                        {group.name}
-                      </h3>
-                      <p className="text-xs text-slate-500 dark:text-emerald-200/60 mt-0.5">
-                        {group.membersCount} members · {group.expensesCount} expenses
-                      </p>
+          {!loading && filteredGroups.length === 0 ? (
+            <div className="rounded-2xl bg-white dark:bg-[#0F261E] border border-slate-200/80 dark:border-emerald-800/40 p-6 text-center text-sm text-slate-500">
+              No groups yet.{' '}
+              <Link to="/groups" className="text-[#059669] font-semibold hover:underline">
+                Create your first group
+              </Link>
+            </div>
+          ) : (
+            <div className="grid sm:grid-cols-2 gap-4">
+              {filteredGroups.map((group) => {
+                const isPositive = group.my_balance_paise >= 0;
+                return (
+                  <Link
+                    key={group.id}
+                    to={`/groups/${group.id}`}
+                    className="group bg-white dark:bg-[#0F261E] rounded-2xl border border-slate-200/80 dark:border-emerald-800/40 overflow-hidden shadow-2xs hover:shadow-md hover:border-emerald-300 dark:hover:border-emerald-500/40 transition-all"
+                  >
+                    <div className="h-28 overflow-hidden relative">
+                      <img
+                        src={group.cover_image || DEFAULT_GROUP_COVER}
+                        alt={group.name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+                      <span
+                        className={`absolute bottom-2.5 right-2.5 text-[11px] font-semibold px-2.5 py-1 rounded-full backdrop-blur-md ${
+                          isPositive
+                            ? 'bg-emerald-500/90 text-white'
+                            : 'bg-rose-500/90 text-white'
+                        }`}
+                      >
+                        {isPositive
+                          ? `+₹${formatINR(group.my_balance_paise)}`
+                          : `-₹${formatINR(Math.abs(group.my_balance_paise))}`}
+                      </span>
                     </div>
 
-                    <div className="flex -space-x-2 shrink-0">
-                      {group.members.map((m) => (
-                        <img
-                          key={m.id}
-                          src={m.avatar}
-                          alt={m.name}
-                          className="w-7 h-7 rounded-full object-cover border-2 border-white dark:border-[#0F261E]"
-                        />
-                      ))}
+                    <div className="p-4 flex items-center justify-between gap-3">
+                      <div>
+                        <h3 className="font-bold text-slate-900 dark:text-white text-sm">
+                          {group.name}
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-emerald-200/60 mt-0.5">
+                          {group.members_count} members · {group.expenses_count} expenses
+                        </p>
+                      </div>
+
+                      <div className="flex -space-x-2 shrink-0">
+                        {group.members.slice(0, 4).map((m) => (
+                          <img
+                            key={m.id}
+                            src={avatarFor(m.name, m.avatar_url)}
+                            alt={m.name}
+                            className="w-7 h-7 rounded-full object-cover border-2 border-white dark:border-[#0F261E]"
+                          />
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Right Column: Recent Activity + Pending Settlements */}
@@ -196,41 +249,49 @@ export default function DashboardPage() {
               to="/settlements"
               className="text-xs font-semibold text-[#059669] dark:text-emerald-400 hover:underline"
             >
-              {settlementsData.length} pending
+              {pendingSettlementsCount} pending
             </Link>
           </div>
 
           <div className="bg-white dark:bg-[#0F261E] rounded-2xl border border-slate-200/80 dark:border-emerald-800/40 p-4 divide-y divide-slate-100 dark:divide-emerald-900/40 shadow-2xs">
-            {recentActivities.map((item) => (
-              <div
-                key={item.id}
-                className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-emerald-950/60 text-slate-600 dark:text-emerald-300 flex items-center justify-center shrink-0">
-                    {item.category === 'transport' ? (
-                      <Car className="w-4 h-4" />
-                    ) : (
-                      <Utensils className="w-4 h-4" />
-                    )}
+            {recentActivities.length === 0 ? (
+              <p className="py-3 text-xs text-slate-500 text-center">
+                No expenses recorded yet.
+              </p>
+            ) : (
+              recentActivities.map((item) => (
+                <div
+                  key={item.id}
+                  className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-emerald-950/60 text-slate-600 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                      {item.category === 'transport' ? (
+                        <Car className="w-4 h-4" />
+                      ) : (
+                        <Utensils className="w-4 h-4" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                        {item.title}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-emerald-200/60 truncate">
+                        {item.group_name} · {item.paid_by_name}
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                      {item.title}
+                  <div className="text-right shrink-0">
+                    <p className="text-xs font-bold tabular-nums text-slate-900 dark:text-white">
+                      ₹{formatINR(item.amount_paise)}
                     </p>
-                    <p className="text-[11px] text-slate-500 dark:text-emerald-200/60 truncate">
-                      {item.groupName} · {item.paidBy}
+                    <p className="text-[10px] text-slate-400">
+                      {timeAgo(item.created_at)}
                     </p>
                   </div>
                 </div>
-                <div className="text-right shrink-0">
-                  <p className="text-xs font-bold tabular-nums text-slate-900 dark:text-white">
-                    ₹{item.amount}
-                  </p>
-                  <p className="text-[10px] text-slate-400">{item.time}</p>
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </aside>
       </div>

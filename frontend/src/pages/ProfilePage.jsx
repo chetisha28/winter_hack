@@ -1,16 +1,27 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { User, Mail, Lock, Trash2, Check, Camera, ShieldCheck } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
-import { currentUser } from '../data/mockData';
+import { useAuth } from '../context/AuthContext';
+import { avatarFor } from '../api/client';
 
 export default function ProfilePage() {
-  const [name, setName] = useState(currentUser.name);
-  const [email, setEmail] = useState(currentUser.email);
-  const [avatarUrl, setAvatarUrl] = useState(currentUser.avatar);
+  const { user, updateProfile } = useAuth();
+  const [name, setName] = useState(user?.name || '');
+  const [email, setEmail] = useState(user?.email || '');
+  const [avatarUrl, setAvatarUrl] = useState(avatarFor(user?.name, user?.avatar_url));
   const [emailNotifications, setEmailNotifications] = useState(true);
   const { darkMode, setDarkMode } = useTheme();
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState('');
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (user) {
+      setName(user.name);
+      setEmail(user.email);
+      setAvatarUrl(avatarFor(user.name, user.avatar_url));
+    }
+  }, [user]);
 
   const handlePhotoChange = (e) => {
     const file = e.target.files?.[0];
@@ -19,10 +30,16 @@ export default function ProfilePage() {
     }
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
-    setSaved(true);
-    setTimeout(() => setSaved(false), 1800);
+    setError('');
+    try {
+      await updateProfile({ name });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1800);
+    } catch (err) {
+      setError(err.message || 'Failed to update profile');
+    }
   };
 
   return (
@@ -51,6 +68,12 @@ export default function ProfilePage() {
           )}
         </button>
       </div>
+
+      {error && (
+        <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-medium text-rose-700">
+          {error}
+        </div>
+      )}
 
       <div className="grid lg:grid-cols-3 gap-6">
         {/* Account Details Card */}
@@ -106,6 +129,7 @@ export default function ProfilePage() {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50/70 border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    required
                   />
                 </div>
               </div>
@@ -119,8 +143,8 @@ export default function ProfilePage() {
                   <input
                     type="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50/70 border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    readOnly
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-100/80 border border-slate-200 text-sm text-slate-500 cursor-not-allowed"
                   />
                 </div>
               </div>
@@ -134,7 +158,8 @@ export default function ProfilePage() {
                   <input
                     type="password"
                     defaultValue="••••••••••"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50/70 border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    disabled
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-100/80 border border-slate-200 text-sm text-slate-400 cursor-not-allowed"
                   />
                 </div>
               </div>
