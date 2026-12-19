@@ -124,12 +124,19 @@ class GroupSummaryResponse(BaseModel):
     id: int
     name: str
     cover_image: str | None = None
+    created_by_id: int
+    is_admin: bool = False
     members_count: int
     expenses_count: int
     total_expenses_paise: int
     my_balance_paise: int
     members: list[GroupMemberResponse]
     created_at: datetime
+
+
+class ActionMessageResponse(BaseModel):
+    success: bool = True
+    message: str
 
 
 class GroupDetailResponse(GroupSummaryResponse):

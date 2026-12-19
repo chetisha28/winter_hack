@@ -3,12 +3,13 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 import logging
+from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, FastAPI, Request, status
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -133,6 +134,26 @@ def create_application() -> FastAPI:
     api_v1.include_router(dashboard.router)
 
     application.include_router(api_v1)
+
+    static_dir = Path(__file__).resolve().parent.parent / "static"
+    if static_dir.is_dir():
+        assets_dir = static_dir / "assets"
+        if assets_dir.is_dir():
+            application.mount(
+                "/assets", StaticFiles(directory=str(assets_dir)), name="assets"
+            )
+
+        @application.get("/{full_path:path}", include_in_schema=False)
+        def serve_spa(full_path: str) -> FileResponse:
+            if full_path.startswith(("api/", "uploads/", "docs", "redoc", "openapi.json")):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail="Not Found"
+                )
+            candidate = (static_dir / full_path).resolve()
+            if full_path and candidate.is_file() and static_dir in candidate.parents:
+                return FileResponse(candidate)
+            return FileResponse(static_dir / "index.html")
+
     return application
 
 
