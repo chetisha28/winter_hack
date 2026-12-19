@@ -94,3 +94,40 @@ Run tests from `backend/`:
 ```powershell
 .\.venv\Scripts\pytest.exe -v
 ```
+---
+
+### 3. Single-Container Docker Build (Backend + Frontend)
+
+Build the image from the repository root (`winter_hack/`):
+
+```bash
+docker build -t splitmate .
+```
+
+Run migrations (if needed) and start the app on port `8000` (passing your runtime secrets via `--env-file`):
+
+```bash
+docker run --rm --env-file backend/.env splitmate alembic upgrade head
+docker run -d --name splitmate-app -p 8000:8000 --env-file backend/.env splitmate
+```
+
+Once running, open `http://localhost:8000` for the React app and `http://localhost:8000/api/v1/health` for the API.
+
+---
+
+### 3. Single-Container Docker Build (Backend + Frontend)
+
+Build the image from the repository root (`winter_hack/`):
+
+```bash
+docker build -t splitmate .
+```
+
+Run migrations (if needed) and start the app on port `8000` (passing your runtime secrets via `--env-file`):
+
+```bash
+docker run --rm --env-file backend/.env splitmate alembic upgrade head
+docker run -d --name splitmate-app -p 8000:8000 --env-file backend/.env splitmate
+```
+
+Once running, open `http://localhost:8000` for the React app and `http://localhost:8000/api/v1/health` for the API.
