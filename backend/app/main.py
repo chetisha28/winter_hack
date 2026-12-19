@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -58,6 +59,10 @@ def create_application() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    import os
+    os.makedirs("uploads", exist_ok=True)
+    application.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 
     @application.exception_handler(StarletteHTTPException)
     async def handle_http_exception(

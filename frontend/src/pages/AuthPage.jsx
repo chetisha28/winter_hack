@@ -1,37 +1,115 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { Eye, EyeOff, Mail, Lock, User } from 'lucide-react';
+import { Eye, EyeOff, Mail, Lock, User, KeyRound } from 'lucide-react';
 import Logo from '../components/Logo';
 import { useAuth } from '../context/AuthContext';
 
+const RAW_API_URL = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '');
+const API_BASE = RAW_API_URL.endsWith('/api/v1') ? RAW_API_URL : `${RAW_API_URL}/api/v1`;
+
+async function postJson(path, body) {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error?.message || data?.detail || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
 export default function AuthPage() {
   const [searchParams] = useSearchParams();
-  const [isSignup, setIsSignup] = useState(searchParams.get('mode') === 'signup');
+  const [mode, setMode] = useState(
+    searchParams.get('mode') === 'signup' ? 'signup' : 'login'
+  );
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(searchParams.get('email') || '');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const inviteToken = searchParams.get('invite') || '';
+  const [info, setInfo] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
   const { user, login, register } = useAuth();
 
-  if (user) {
+  if (user && !inviteToken) {
     return <Navigate to="/dashboard" replace />;
   }
+
+  const switchMode = (nextMode) => {
+    setMode(nextMode);
+    setOtpSent(false);
+    setOtp('');
+    setError('');
+    setInfo('');
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setInfo('');
     setSubmitting(true);
     try {
-      if (isSignup) {
-        await register(name, email, password);
-      } else {
+      if (mode === 'login') {
         await login(email, password);
+        navigate('/dashboard');
+      } else if (mode === 'login_otp') {
+        if (!otpSent) {
+          await postJson('/auth/send-otp', { email, purpose: 'login' });
+          setOtpSent(true);
+          setInfo('OTP sent to your email! Enter it below to log in.');
+        } else {
+          const res = await postJson('/auth/login-otp', { email, otp });
+          if (res?.access_token) {
+            localStorage.setItem('splitmate_token', res.access_token);
+            window.location.href = '/dashboard';
+            return;
+          }
+        }
+      } else if (mode === 'signup') {
+        if (!otpSent) {
+          await postJson('/auth/send-otp', { email, purpose: 'signup' });
+          setOtpSent(true);
+          setInfo('OTP sent to your email! Please enter it below.');
+        } else {
+          await postJson('/auth/verify-otp', { email, otp, purpose: 'signup' });
+          if (inviteToken) {
+            const regRes = await postJson(
+              `/auth/register?invite_token=${encodeURIComponent(inviteToken)}`,
+              { name, email, password }
+            );
+            if (regRes?.access_token) {
+              localStorage.setItem('splitmate_token', regRes.access_token);
+              window.location.href = '/dashboard';
+              return;
+            }
+          } else {
+            await register(name, email, password);
+          }
+          navigate('/dashboard');
+        }
+      } else if (mode === 'forgot') {
+        if (!otpSent) {
+          await postJson('/auth/send-otp', { email, purpose: 'forgot_password' });
+          setOtpSent(true);
+          setInfo('OTP sent to your email! Enter OTP and your new password.');
+        } else {
+          await postJson('/auth/reset-password', {
+            email,
+            otp,
+            new_password: password,
+          });
+          switchMode('login');
+          setInfo('Password reset successfully! Please log in.');
+        }
       }
-      navigate('/dashboard');
     } catch (err) {
       setError(err.message || 'Authentication failed');
     } finally {
@@ -85,11 +163,17 @@ export default function AuthPage() {
         <div className="p-8 sm:p-10 flex flex-col justify-center">
           <div className="text-center mb-6">
             <h1 className="text-2xl font-bold text-slate-900">
-              {isSignup ? 'Create Account' : 'Welcome Back!'}
+              {mode === 'signup'
+                ? 'Create Account'
+                : mode === 'forgot'
+                ? 'Reset Password'
+                : 'Welcome Back!'}
             </h1>
             <p className="text-sm text-slate-500 mt-1">
-              {isSignup
+              {mode === 'signup'
                 ? 'Start splitting expenses with your group'
+                : mode === 'forgot'
+                ? 'Verify your email with OTP to set a new password'
                 : 'Log in to continue your journey'}
             </p>
           </div>
@@ -104,16 +188,6 @@ export default function AuthPage() {
               <span className="font-bold text-base">G</span>
               Continue with Google
             </button>
-            <button
-              type="button"
-              onClick={() => setError('Social sign-in is not configured yet. Please use email and password.')}
-              className="w-full py-2.5 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-sm font-medium text-slate-700 flex items-center justify-center gap-2.5 transition"
-            >
-              <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z" />
-              </svg>
-              Continue with GitHub
-            </button>
           </div>
 
           <div className="relative my-5">
@@ -125,6 +199,12 @@ export default function AuthPage() {
             </div>
           </div>
 
+          {info && (
+            <div className="mb-4 rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs font-medium text-emerald-700">
+              {info}
+            </div>
+          )}
+
           {error && (
             <div className="mb-4 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-700">
               {error}
@@ -133,7 +213,7 @@ export default function AuthPage() {
 
           {/* Email / Password Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
-            {isSignup && (
+            {mode === 'signup' && (
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
                   Full Name
@@ -169,36 +249,57 @@ export default function AuthPage() {
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  minLength={isSignup ? 6 : 1}
-                  className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
-                >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
+            {(mode === 'login' || ((mode === 'signup' || mode === 'forgot') && otpSent)) && (
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  {mode === 'forgot' ? 'New Password' : 'Password'}
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    minLength={mode === 'login' ? 1 : 6}
+                    className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
-            {!isSignup && (
+            {otpSent && (mode === 'signup' || mode === 'forgot' || mode === 'login_otp') && (
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  6-Digit OTP
+                </label>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                  <input
+                    type="text"
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value)}
+                    placeholder="Enter 6-digit OTP"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm tracking-widest font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    required
+                  />
+                </div>
+              </div>
+            )}
+
+            {mode === 'login' && (
               <div className="flex items-center justify-between text-xs">
                 <label className="flex items-center gap-2 text-slate-600 cursor-pointer">
                   <input
@@ -209,12 +310,22 @@ export default function AuthPage() {
                   />
                   Remember me
                 </label>
-                <button
-                  type="button"
-                  className="text-emerald-600 hover:text-emerald-700 font-medium"
-                >
-                  Forgot password?
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => switchMode('login_otp')}
+                    className="text-emerald-600 hover:text-emerald-700 font-medium"
+                  >
+                    Login with OTP
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchMode('forgot')}
+                    className="text-emerald-600 hover:text-emerald-700 font-medium"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
               </div>
             )}
 
@@ -223,21 +334,38 @@ export default function AuthPage() {
               disabled={submitting}
               className="w-full py-2.5 rounded-xl bg-[#059669] hover:bg-[#047857] disabled:opacity-60 text-white font-semibold text-sm shadow-md shadow-emerald-600/20 transition"
             >
-              {submitting ? 'Please wait...' : isSignup ? 'Sign Up' : 'Log In'}
+              {submitting
+                ? 'Please wait...'
+                : mode === 'login'
+                ? 'Log In'
+                : mode === 'login_otp'
+                ? otpSent
+                  ? 'Verify & Log In'
+                  : 'Send Login OTP'
+                : mode === 'signup'
+                ? otpSent
+                  ? 'Verify & Sign Up'
+                  : 'Send Verification OTP'
+                : otpSent
+                ? 'Reset Password'
+                : 'Send Reset OTP'}
             </button>
           </form>
 
           <p className="text-center text-xs text-slate-500 mt-5">
-            {isSignup ? 'Already have an account?' : "Don't have an account?"}{' '}
+            {mode === 'signup'
+              ? 'Already have an account?'
+              : mode === 'forgot'
+              ? 'Remembered your password?'
+              : "Don't have an account?"}{' '}
             <button
               type="button"
-              onClick={() => {
-                setError('');
-                setIsSignup(!isSignup);
-              }}
+              onClick={() =>
+                switchMode(mode === 'login' ? 'signup' : 'login')
+              }
               className="text-emerald-600 hover:text-emerald-700 font-semibold"
             >
-              {isSignup ? 'Log in' : 'Sign up'}
+              {mode === 'login' ? 'Sign up' : 'Log in'}
             </button>
           </p>
         </div>

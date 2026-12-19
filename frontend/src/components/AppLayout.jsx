@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
-import { api, avatarFor, formatINR, timeAgo } from '../api/client';
+import { api, avatarFor, formatINR, getToken, timeAgo } from '../api/client';
 import Logo from './Logo';
 
 const navItems = [
@@ -36,17 +36,17 @@ export default function AppLayout() {
 
   useEffect(() => {
     let active = true;
-    api
-      .get('/dashboard')
-      .then((data) => {
-        if (!active) return;
-        const items = (data?.recent_activities || []).slice(0, 4).map((act) => ({
-          id: String(act.id),
-          title: `${act.paid_by_name} added "${act.title}" (₹${formatINR(act.amount_paise)})`,
-          subtitle: `${act.group_name} · ${timeAgo(act.created_at)}`,
-          unread: true,
-        }));
-        setNotifications(items);
+    const raw = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '');
+    const base = raw.endsWith('/api/v1') ? raw : `${raw}/api/v1`;
+    const token = getToken();
+    fetch(`${base}/auth/notifications`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => {
+        if (active && res?.notifications) {
+          setNotifications(res.notifications);
+        }
       })
       .catch(() => {});
     return () => {
@@ -55,8 +55,19 @@ export default function AppLayout() {
   }, []);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
-  const markAllRead = () => {
+  const markAllRead = async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+    const raw = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '');
+    const base = raw.endsWith('/api/v1') ? raw : `${raw}/api/v1`;
+    const token = getToken();
+    try {
+      await fetch(`${base}/auth/notifications/read-all`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+    } catch {
+      // ignore
+    }
   };
 
   const firstName = (user?.name || 'User').split(' ')[0];
@@ -175,11 +186,18 @@ export default function AppLayout() {
             </button>
 
             {showNotifications && (
-              <div className="absolute right-0 top-12 w-80 bg-white dark:bg-[#0E231B] rounded-2xl border border-slate-200/80 dark:border-emerald-800/40 shadow-xl p-4 z-50 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold text-slate-900 dark:text-white">
-                    Notifications
-                  </span>
+              <div className="absolute right-0 top-12 w-80 sm:w-96 bg-white dark:bg-[#0E231B] rounded-2xl border border-slate-200/80 dark:border-emerald-800/40 shadow-2xl overflow-hidden z-50">
+                <div className="px-4 py-3 border-b border-slate-100 dark:border-emerald-900/40 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold text-slate-900 dark:text-white">
+                      Notifications
+                    </span>
+                    {unreadCount > 0 && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/20 text-[#059669] dark:text-emerald-300">
+                        {unreadCount} new
+                      </span>
+                    )}
+                  </div>
                   {unreadCount > 0 && (
                     <button
                       type="button"
@@ -191,28 +209,62 @@ export default function AppLayout() {
                   )}
                 </div>
 
-                <div className="divide-y divide-slate-100 dark:divide-emerald-900/40">
+                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-emerald-900/40">
                   {notifications.length === 0 ? (
-                    <p className="py-3 text-xs text-slate-400">No recent activity yet.</p>
+                    <div className="py-8 text-center space-y-1">
+                      <Bell className="w-6 h-6 text-slate-300 dark:text-emerald-700 mx-auto" />
+                      <p className="text-xs font-medium text-slate-400">
+                        No recent activity yet.
+                      </p>
+                    </div>
                   ) : (
                     notifications.map((n) => (
-                      <div key={n.id} className="py-2.5 flex items-start gap-2.5">
-                        <span
-                          className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
-                            n.unread ? 'bg-emerald-500' : 'bg-transparent'
-                          }`}
-                        />
-                        <div>
-                          <p className="text-xs font-semibold text-slate-800 dark:text-emerald-50">
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => {
+                          setNotifications((prev) =>
+                            prev.map((item) =>
+                              item.id === n.id ? { ...item, unread: false } : item
+                            )
+                          );
+                          setShowNotifications(false);
+                          navigate('/settlements');
+                        }}
+                        className={`w-full text-left px-4 py-3 flex items-start gap-3 hover:bg-slate-50 dark:hover:bg-emerald-900/20 transition ${
+                          n.unread ? 'bg-emerald-50/40 dark:bg-emerald-500/5' : ''
+                        }`}
+                      >
+                        <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-[#059669] dark:text-emerald-300 flex items-center justify-center shrink-0 mt-0.5">
+                          <ArrowLeftRight className="w-4 h-4" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-semibold text-slate-800 dark:text-emerald-50 leading-snug">
                             {n.title}
                           </p>
                           <p className="text-[11px] text-slate-400 mt-0.5">
                             {n.subtitle}
                           </p>
                         </div>
-                      </div>
+                        {n.unread && (
+                          <span className="w-2 h-2 rounded-full bg-emerald-500 mt-2 shrink-0" />
+                        )}
+                      </button>
                     ))
                   )}
+                </div>
+
+                <div className="px-4 py-2.5 bg-slate-50/70 dark:bg-[#0A1A14] border-t border-slate-100 dark:border-emerald-900/40 text-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNotifications(false);
+                      navigate('/settlements');
+                    }}
+                    className="text-xs font-semibold text-[#059669] dark:text-emerald-400 hover:underline"
+                  >
+                    View all settlements →
+                  </button>
                 </div>
               </div>
             )}

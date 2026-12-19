@@ -1,11 +1,19 @@
 """Group, group-member, and group-balance routes."""
 
+import secrets
+from urllib.parse import urlencode
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.models import Expense, ExpenseSplit, Group, GroupMember, User
+from app.services.otp import (
+    send_group_invite_email,
+    send_pending_invite_email,
+    store_invite,
+)
 from app.routers.auth import get_current_user
 from app.schemas import (
     ExpenseResponse,
@@ -127,10 +135,27 @@ def add_member(
         select(User).where(User.email == payload.email.lower().strip())
     )
     if target_user is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No registered user found with this email",
-        )
+        invite_email = payload.email.lower().strip()
+        token = secrets.token_urlsafe(24)
+        store_invite(token, group_id, invite_email)
+        group = db.scalar(select(Group).where(Group.id == group_id))
+        group_name = group.name if group else "a group"
+        qs = urlencode({"mode": "signup", "email": invite_email, "invite": token})
+        invite_link = f"http://localhost:5174/login?{qs}"
+        try:
+            send_pending_invite_email(
+                invite_email, current_user.name, group_name, invite_link
+            )
+        except Exception:
+            pass
+        return {
+            "id": 0,
+            "user_id": 0,
+            "name": invite_email.split("@")[0],
+            "email": invite_email,
+            "avatar_url": None,
+            "joined_at": current_user.created_at,
+        }
 
     existing = db.scalar(
         select(GroupMember).where(
@@ -148,6 +173,18 @@ def add_member(
     db.add(membership)
     db.commit()
     db.refresh(membership)
+
+    try:
+        group = db.scalar(select(Group).where(Group.id == group_id))
+        group_name = group.name if group else "a group"
+        send_group_invite_email(
+            target_user.email,
+            target_user.name,
+            current_user.name,
+            group_name,
+        )
+    except Exception:
+        pass
 
     return GroupMemberResponse(
         id=target_user.id,

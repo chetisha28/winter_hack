@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     cloudinary_api_secret: str | None = None
 
     upstash_redis_url: str | None = None
+    upstash_redis_rest_url: str | None = None
+    upstash_redis_rest_token: str | None = None
 
     @field_validator("cors_origins", mode="before")
     @classmethod
