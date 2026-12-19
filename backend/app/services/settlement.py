@@ -185,6 +185,8 @@ def build_group_summary(
         id=group.id,
         name=group.name,
         cover_image=group.cover_image,
+        created_by_id=group.created_by_id,
+        is_admin=group.created_by_id == current_user_id,
         members_count=len(members),
         expenses_count=len(expenses),
         total_expenses_paise=sum(e.amount_paise for e in expenses),

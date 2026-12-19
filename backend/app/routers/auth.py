@@ -138,6 +138,139 @@ def register(
     )
 
 
+@router.post("/login", response_model=TokenResponse, status_code=status.HTTP_200_OK)
+def login(payload: UserLoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
+    email = payload.email.lower().strip()
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+        )
+
+    return TokenResponse(
+        access_token=create_access_token(subject=str(user.id)),
+        user=UserResponse.model_validate(user),
+    )
+
+
+@router.get("/me", response_model=UserResponse, status_code=status.HTTP_200_OK)
+def get_me(current_user: User = Depends(get_current_user)) -> UserResponse:
+    return UserResponse.model_validate(current_user)
+
+
+@router.patch("/me", response_model=UserResponse, status_code=status.HTTP_200_OK)
+def update_me(
+    payload: UserUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> UserResponse:
+    if payload.name is not None:
+        current_user.name = payload.name.strip()
+    if payload.avatar_url is not None:
+        current_user.avatar_url = payload.avatar_url
+    db.commit()
+    db.refresh(current_user)
+    return UserResponse.model_validate(current_user)
+
+
+class SendOtpRequest(BaseModel):
+    email: EmailStr
+    purpose: str = Field(pattern="^(signup|forgot_password|login)$")
+
+
+class VerifyOtpRequest(BaseModel):
+    email: EmailStr
+    otp: str = Field(min_length=4, max_length=8)
+    purpose: str = Field(pattern="^(signup|forgot_password|login)$")
+
+
+class LoginOtpRequest(BaseModel):
+    email: EmailStr
+    otp: str = Field(min_length=4, max_length=8)
+
+
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr
+    otp: str = Field(min_length=4, max_length=8)
+    new_password: str = Field(min_length=6)
+
+
+@router.post("/send-otp", status_code=status.HTTP_200_OK)
+def send_otp(payload: SendOtpRequest, db: Session = Depends(get_db)) -> dict:
+    email = payload.email.lower().strip()
+    existing = db.scalar(select(User).where(User.email == email))
+
+    if payload.purpose == "signup" and existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists",
+        )
+    if payload.purpose in ("forgot_password", "login") and existing is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No account found with this email",
+        )
+
+    otp = generate_otp()
+    store_otp(payload.purpose, email, otp)
+    sent = send_otp_email(email, otp, payload.purpose)
+    return {
+        "success": True,
+        "message": "OTP sent to your email" if sent else "OTP generated (check email config)",
+    }
+
+
+@router.post("/verify-otp", status_code=status.HTTP_200_OK)
+def verify_otp(payload: VerifyOtpRequest) -> dict:
+    email = payload.email.lower().strip()
+    if not verify_and_consume_otp(payload.purpose, email, payload.otp):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired OTP",
+        )
+    return {"success": True, "message": "Email verified"}
+
+
+@router.post("/reset-password", status_code=status.HTTP_200_OK)
+def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)) -> dict:
+    email = payload.email.lower().strip()
+    if not verify_and_consume_otp("forgot_password", email, payload.otp):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired OTP",
+        )
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+    user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    return {"success": True, "message": "Password reset successfully"}
+
+
+@router.post("/login-otp", response_model=TokenResponse, status_code=status.HTTP_200_OK)
+def login_with_otp(payload: LoginOtpRequest, db: Session = Depends(get_db)) -> TokenResponse:
+    email = payload.email.lower().strip()
+    if not verify_and_consume_otp("login", email, payload.otp):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired OTP",
+        )
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+    return TokenResponse(
+        access_token=create_access_token(subject=str(user.id)),
+        user=UserResponse.model_validate(user),
+    )
+
+
 @router.get("/notifications", status_code=status.HTTP_200_OK)
 def list_my_notifications(current_user: User = Depends(get_current_user)) -> dict:
     return {"notifications": get_user_notifications(current_user.id)}

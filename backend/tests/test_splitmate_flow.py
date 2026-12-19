@@ -213,3 +213,113 @@ def test_groups_expenses_balances_settlements_and_dashboard(client: TestClient) 
     dash_c = client.get("/api/v1/dashboard", headers=c_headers)
     assert dash_c.status_code == 200
     assert dash_c.json()["total_paid_paise"] == 60000
+
+
+def test_leave_group_and_admin_remove_member(client: TestClient) -> None:
+    a = _register(client, "User A", "a@example.com")
+    b = _register(client, "User B", "b@example.com")
+    c = _register(client, "User C", "c@example.com")
+
+    a_headers = _auth_header(a["access_token"])
+    b_headers = _auth_header(b["access_token"])
+    c_headers = _auth_header(c["access_token"])
+
+    # Admin A creates group and adds B and C
+    group_res = client.post("/api/v1/groups", json={"name": "Trip"}, headers=a_headers)
+    assert group_res.status_code == 201
+    assert group_res.json()["is_admin"] is True
+    group_id = group_res.json()["id"]
+
+    for email in ("b@example.com", "c@example.com"):
+        assert (
+            client.post(
+                f"/api/v1/groups/{group_id}/members",
+                json={"email": email},
+                headers=a_headers,
+            ).status_code
+            == 201
+        )
+
+    # Expense: 10000 paise paid by A, split equally between A and B (5000 each); C has 0 balance
+    assert (
+        client.post(
+            f"/api/v1/groups/{group_id}/expenses",
+            json={
+                "title": "Snacks",
+                "amount_paise": 10000,
+                "paid_by_id": a["user"]["id"],
+                "split_type": "equal",
+                "participant_ids": [a["user"]["id"], b["user"]["id"]],
+            },
+            headers=a_headers,
+        ).status_code
+        == 201
+    )
+
+    # B has unsettled dues (-5000), so B cannot leave
+    leave_blocked = client.post(
+        f"/api/v1/groups/{group_id}/leave", headers=b_headers
+    )
+    assert leave_blocked.status_code == 400
+    assert "clear" in leave_blocked.json()["error"]["message"].lower()
+
+    # Non-admin B cannot remove C
+    assert (
+        client.delete(
+            f"/api/v1/groups/{group_id}/members/{c['user']['id']}",
+            headers=b_headers,
+        ).status_code
+        == 403
+    )
+
+    # Admin A cannot remove B while B has unsettled dues
+    assert (
+        client.delete(
+            f"/api/v1/groups/{group_id}/members/{b['user']['id']}",
+            headers=a_headers,
+        ).status_code
+        == 400
+    )
+
+    # B reports 5000 to A -> still blocked from leaving until A confirms
+    rep = client.post(
+        f"/api/v1/groups/{group_id}/settlements",
+        json={"to_user_id": a["user"]["id"], "amount_paise": 5000},
+        headers=b_headers,
+    )
+    assert rep.status_code == 201
+    settlement_id = rep.json()["id"]
+    assert (
+        client.post(f"/api/v1/groups/{group_id}/leave", headers=b_headers).status_code
+        == 400
+    )
+
+    # A confirms B's payment -> B's dues are now clear, so B can leave
+    assert (
+        client.post(
+            f"/api/v1/settlements/{settlement_id}/confirm", headers=a_headers
+        ).status_code
+        == 200
+    )
+    leave_ok = client.post(f"/api/v1/groups/{group_id}/leave", headers=b_headers)
+    assert leave_ok.status_code == 200
+    assert (
+        client.get(f"/api/v1/groups/{group_id}", headers=b_headers).status_code == 403
+    )
+
+    # Admin A can remove C (who has 0 dues)
+    remove_ok = client.delete(
+        f"/api/v1/groups/{group_id}/members/{c['user']['id']}",
+        headers=a_headers,
+    )
+    assert remove_ok.status_code == 200
+    assert (
+        client.get(f"/api/v1/groups/{group_id}", headers=c_headers).status_code == 403
+    )
+
+    # A is the last member with 0 balance -> A can leave (group deleted cleanly)
+    assert (
+        client.post(f"/api/v1/groups/{group_id}/leave", headers=a_headers).status_code
+        == 200
+    )
+    assert client.get("/api/v1/groups", headers=a_headers).json() == []

@@ -4,11 +4,11 @@ import secrets
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
-from app.models import Expense, ExpenseSplit, Group, GroupMember, User
+from app.models import Expense, ExpenseSplit, Group, GroupMember, Settlement, User
 from app.services.otp import (
     send_group_invite_email,
     send_pending_invite_email,
@@ -16,6 +16,7 @@ from app.services.otp import (
 )
 from app.routers.auth import get_current_user
 from app.schemas import (
+    ActionMessageResponse,
     ExpenseResponse,
     ExpenseSplitResponse,
     GroupBalancesResponse,
@@ -244,3 +245,140 @@ def get_balances(
         group_name=group.name,
         balances=balances,
     )
+
+
+def _format_paise(paise: int) -> str:
+    rupees = abs(paise) / 100
+    if rupees.is_integer():
+        return f"₹{int(rupees):,}"
+    return f"₹{rupees:,.2f}"
+
+
+def _ensure_dues_cleared(
+    db: Session, group_id: int, user_id: int, *, self_leave: bool
+) -> None:
+    balances = calculate_group_balances(db, group_id)
+    user_balance = next((b for b in balances if b.user_id == user_id), None)
+    if user_balance is not None and user_balance.net_balance_paise != 0:
+        amount_str = _format_paise(user_balance.net_balance_paise)
+        if self_leave:
+            if user_balance.net_balance_paise < 0:
+                detail = (
+                    f"Please clear your pending dues first (you owe {amount_str}) "
+                    "before leaving the group."
+                )
+            else:
+                detail = (
+                    f"Please clear your remaining balance first (you are owed {amount_str}) "
+                    "before leaving the group."
+                )
+        else:
+            detail = (
+                f"Cannot remove this member until their group dues are cleared "
+                f"(outstanding balance: {amount_str})."
+            )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
+
+    pending_settlement = db.scalar(
+        select(Settlement).where(
+            Settlement.group_id == group_id,
+            Settlement.status == "reported",
+            or_(
+                Settlement.from_user_id == user_id,
+                Settlement.to_user_id == user_id,
+            ),
+        )
+    )
+    if pending_settlement is not None:
+        detail = (
+            "Please wait for your reported settlement to be confirmed before leaving the group."
+            if self_leave
+            else "Cannot remove this member while they have an unconfirmed settlement in the group."
+        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
+
+
+@router.post(
+    "/{group_id}/leave",
+    response_model=ActionMessageResponse,
+    status_code=status.HTTP_200_OK,
+)
+def leave_group(
+    group_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> ActionMessageResponse:
+    group = require_group_member(db, group_id, current_user.id)
+    _ensure_dues_cleared(db, group_id, current_user.id, self_leave=True)
+
+    membership = db.scalar(
+        select(GroupMember).where(
+            GroupMember.group_id == group_id,
+            GroupMember.user_id == current_user.id,
+        )
+    )
+    remaining_members = db.scalars(
+        select(GroupMember)
+        .where(
+            GroupMember.group_id == group_id,
+            GroupMember.user_id != current_user.id,
+        )
+        .order_by(GroupMember.joined_at.asc())
+    ).all()
+
+    if not remaining_members:
+        db.delete(group)
+        db.commit()
+        return ActionMessageResponse(message="Left and deleted the empty group")
+
+    if group.created_by_id == current_user.id:
+        group.created_by_id = remaining_members[0].user_id
+
+    if membership is not None:
+        db.delete(membership)
+    db.commit()
+    return ActionMessageResponse(message="You have left the group")
+
+
+@router.delete(
+    "/{group_id}/members/{member_id}",
+    response_model=ActionMessageResponse,
+    status_code=status.HTTP_200_OK,
+)
+def remove_member(
+    group_id: int,
+    member_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> ActionMessageResponse:
+    group = require_group_member(db, group_id, current_user.id)
+
+    if group.created_by_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the group admin can remove members",
+        )
+
+    if member_id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Admin cannot remove themselves; use leave group instead",
+        )
+
+    target_membership = db.scalar(
+        select(GroupMember).where(
+            GroupMember.group_id == group_id,
+            GroupMember.user_id == member_id,
+        )
+    )
+    if target_membership is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User is not a member of this group",
+        )
+
+    _ensure_dues_cleared(db, group_id, member_id, self_leave=False)
+
+    db.delete(target_membership)
+    db.commit()
+    return ActionMessageResponse(message="Member removed from the group")
