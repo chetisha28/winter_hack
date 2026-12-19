@@ -147,6 +147,28 @@ def read_all_my_notifications(current_user: User = Depends(get_current_user)) ->
     return {"success": True}
 
 
+@router.delete("/me", status_code=status.HTTP_200_OK)
+def delete_my_account(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    # Remove user as a member from all groups
+    memberships = db.scalars(
+        select(GroupMember).where(GroupMember.user_id == current_user.id)
+    ).all()
+    for m in memberships:
+        db.delete(m)
+
+    # Anonymize user record so all past expenses/settlements remain intact
+    import time
+    current_user.name = "Deleted User"
+    current_user.email = f"deleted_{current_user.id}_{int(time.time())}@deleted.local"
+    current_user.password_hash = "DELETED"
+    current_user.avatar_url = None
+    db.commit()
+    return {"success": True, "message": "Account deleted"}
+
+
 @router.post("/login", response_model=TokenResponse, status_code=status.HTTP_200_OK)
 def login(payload: UserLoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
     email = payload.email.lower().strip()
@@ -172,6 +194,28 @@ def list_my_notifications(current_user: User = Depends(get_current_user)) -> dic
 def read_all_my_notifications(current_user: User = Depends(get_current_user)) -> dict:
     mark_user_notifications_read(current_user.id)
     return {"success": True}
+
+
+@router.delete("/me", status_code=status.HTTP_200_OK)
+def delete_my_account(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    # Remove user as a member from all groups
+    memberships = db.scalars(
+        select(GroupMember).where(GroupMember.user_id == current_user.id)
+    ).all()
+    for m in memberships:
+        db.delete(m)
+
+    # Anonymize user record so all past expenses/settlements remain intact
+    import time
+    current_user.name = "Deleted User"
+    current_user.email = f"deleted_{current_user.id}_{int(time.time())}@deleted.local"
+    current_user.password_hash = "DELETED"
+    current_user.avatar_url = None
+    db.commit()
+    return {"success": True, "message": "Account deleted"}
 
 
 @router.get("/me", response_model=UserResponse, status_code=status.HTTP_200_OK)
@@ -285,6 +329,28 @@ def list_my_notifications(current_user: User = Depends(get_current_user)) -> dic
 def read_all_my_notifications(current_user: User = Depends(get_current_user)) -> dict:
     mark_user_notifications_read(current_user.id)
     return {"success": True}
+
+
+@router.delete("/me", status_code=status.HTTP_200_OK)
+def delete_my_account(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    # Remove user as a member from all groups
+    memberships = db.scalars(
+        select(GroupMember).where(GroupMember.user_id == current_user.id)
+    ).all()
+    for m in memberships:
+        db.delete(m)
+
+    # Anonymize user record so all past expenses/settlements remain intact
+    import time
+    current_user.name = "Deleted User"
+    current_user.email = f"deleted_{current_user.id}_{int(time.time())}@deleted.local"
+    current_user.password_hash = "DELETED"
+    current_user.avatar_url = None
+    db.commit()
+    return {"success": True, "message": "Account deleted"}
 
 
 @router.patch("/me", response_model=UserResponse, status_code=status.HTTP_200_OK)

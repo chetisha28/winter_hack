@@ -227,6 +227,26 @@ export default function ProfilePage() {
             </p>
             <button
               type="button"
+              onClick={async () => {
+                if (
+                  !window.confirm(
+                    'Are you sure you want to delete your account? You will be removed from all groups, but your past transactions will be preserved.'
+                  )
+                ) {
+                  return;
+                }
+                const raw = (import.meta.env.API_URL || '/api/v1').replace(/\/+$/, '');
+                const base = raw.endsWith('/api/v1') ? raw : `${raw}/api/v1`;
+                const token = localStorage.getItem('splitmate_token');
+                const res = await fetch(`${base}/auth/me`, {
+                  method: 'DELETE',
+                  headers: token ? { Authorization: `Bearer ${token}` } : {},
+                });
+                if (res.ok) {
+                  localStorage.removeItem('splitmate_token');
+                  window.location.href = '/login';
+                }
+              }}
               className="w-full py-2.5 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center justify-center gap-2 transition"
             >
               <Trash2 className="w-4 h-4" />
