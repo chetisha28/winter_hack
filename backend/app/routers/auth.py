@@ -3,7 +3,9 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import cloudinary
+import cloudinary.uploader
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
@@ -169,200 +171,38 @@ def delete_my_account(
     return {"success": True, "message": "Account deleted"}
 
 
-@router.post("/login", response_model=TokenResponse, status_code=status.HTTP_200_OK)
-def login(payload: UserLoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
-    email = payload.email.lower().strip()
-    user = db.scalar(select(User).where(User.email == email))
-    if user is None or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password",
-        )
-
-    return TokenResponse(
-        access_token=create_access_token(subject=str(user.id)),
-        user=UserResponse.model_validate(user),
-    )
-
-
-@router.get("/notifications", status_code=status.HTTP_200_OK)
-def list_my_notifications(current_user: User = Depends(get_current_user)) -> dict:
-    return {"notifications": get_user_notifications(current_user.id)}
-
-
-@router.post("/notifications/read-all", status_code=status.HTTP_200_OK)
-def read_all_my_notifications(current_user: User = Depends(get_current_user)) -> dict:
-    mark_user_notifications_read(current_user.id)
-    return {"success": True}
-
-
-@router.delete("/me", status_code=status.HTTP_200_OK)
-def delete_my_account(
+@router.post("/me/avatar", status_code=status.HTTP_200_OK)
+def upload_my_avatar(
+    file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> dict:
-    # Remove user as a member from all groups
-    memberships = db.scalars(
-        select(GroupMember).where(GroupMember.user_id == current_user.id)
-    ).all()
-    for m in memberships:
-        db.delete(m)
+    settings = get_settings()
+    secure_url = None
+    if settings.cloudinary_cloud_name and settings.cloudinary_api_key and settings.cloudinary_api_secret:
+        try:
+            cloudinary.config(
+                cloud_name=settings.cloudinary_cloud_name,
+                api_key=settings.cloudinary_api_key,
+                api_secret=settings.cloudinary_api_secret,
+            )
+            result = cloudinary.uploader.upload(file.file, folder="splitmate/avatars")
+            secure_url = result.get("secure_url")
+        except Exception:
+            secure_url = None
 
-    # Anonymize user record so all past expenses/settlements remain intact
-    import time
-    current_user.name = "Deleted User"
-    current_user.email = f"deleted_{current_user.id}_{int(time.time())}@deleted.local"
-    current_user.password_hash = "DELETED"
-    current_user.avatar_url = None
-    db.commit()
-    return {"success": True, "message": "Account deleted"}
+    if not secure_url:
+        import os, uuid
+        os.makedirs("uploads/avatars", exist_ok=True)
+        ext = os.path.splitext(file.filename or "avatar.png")[1] or ".png"
+        fname = f"{current_user.id}_{uuid.uuid4().hex[:8]}{ext}"
+        fpath = os.path.join("uploads/avatars", fname)
+        file.file.seek(0)
+        with open(fpath, "wb") as out:
+            out.write(file.file.read())
+        secure_url = f"http://127.0.0.1:8000/uploads/avatars/{fname}"
 
-
-@router.get("/me", response_model=UserResponse, status_code=status.HTTP_200_OK)
-def get_me(current_user: User = Depends(get_current_user)) -> UserResponse:
-    return UserResponse.model_validate(current_user)
-
-
-class SendOtpRequest(BaseModel):
-    email: EmailStr
-    purpose: str = Field(pattern="^(signup|forgot_password|login)$")
-
-
-class VerifyOtpRequest(BaseModel):
-    email: EmailStr
-    otp: str = Field(min_length=4, max_length=8)
-    purpose: str = Field(pattern="^(signup|forgot_password|login)$")
-
-
-class LoginOtpRequest(BaseModel):
-    email: EmailStr
-    otp: str = Field(min_length=4, max_length=8)
-
-
-class ResetPasswordRequest(BaseModel):
-    email: EmailStr
-    otp: str = Field(min_length=4, max_length=8)
-    new_password: str = Field(min_length=6)
-
-
-@router.post("/send-otp", status_code=status.HTTP_200_OK)
-def send_otp(payload: SendOtpRequest, db: Session = Depends(get_db)) -> dict:
-    email = payload.email.lower().strip()
-    existing = db.scalar(select(User).where(User.email == email))
-
-    if payload.purpose == "signup" and existing is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists",
-        )
-    if payload.purpose in ("forgot_password", "login") and existing is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No account found with this email",
-        )
-
-    otp = generate_otp()
-    store_otp(payload.purpose, email, otp)
-    sent = send_otp_email(email, otp, payload.purpose)
-    return {
-        "success": True,
-        "message": "OTP sent to your email" if sent else "OTP generated (check email config)",
-    }
-
-
-@router.post("/verify-otp", status_code=status.HTTP_200_OK)
-def verify_otp(payload: VerifyOtpRequest) -> dict:
-    email = payload.email.lower().strip()
-    if not verify_and_consume_otp(payload.purpose, email, payload.otp):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired OTP",
-        )
-    return {"success": True, "message": "Email verified"}
-
-
-@router.post("/reset-password", status_code=status.HTTP_200_OK)
-def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)) -> dict:
-    email = payload.email.lower().strip()
-    if not verify_and_consume_otp("forgot_password", email, payload.otp):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired OTP",
-        )
-    user = db.scalar(select(User).where(User.email == email))
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found",
-        )
-    user.password_hash = hash_password(payload.new_password)
-    db.commit()
-    return {"success": True, "message": "Password reset successfully"}
-
-
-@router.post("/login-otp", response_model=TokenResponse, status_code=status.HTTP_200_OK)
-def login_with_otp(payload: LoginOtpRequest, db: Session = Depends(get_db)) -> TokenResponse:
-    email = payload.email.lower().strip()
-    if not verify_and_consume_otp("login", email, payload.otp):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired OTP",
-        )
-    user = db.scalar(select(User).where(User.email == email))
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found",
-        )
-    return TokenResponse(
-        access_token=create_access_token(subject=str(user.id)),
-        user=UserResponse.model_validate(user),
-    )
-
-
-@router.get("/notifications", status_code=status.HTTP_200_OK)
-def list_my_notifications(current_user: User = Depends(get_current_user)) -> dict:
-    return {"notifications": get_user_notifications(current_user.id)}
-
-
-@router.post("/notifications/read-all", status_code=status.HTTP_200_OK)
-def read_all_my_notifications(current_user: User = Depends(get_current_user)) -> dict:
-    mark_user_notifications_read(current_user.id)
-    return {"success": True}
-
-
-@router.delete("/me", status_code=status.HTTP_200_OK)
-def delete_my_account(
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-) -> dict:
-    # Remove user as a member from all groups
-    memberships = db.scalars(
-        select(GroupMember).where(GroupMember.user_id == current_user.id)
-    ).all()
-    for m in memberships:
-        db.delete(m)
-
-    # Anonymize user record so all past expenses/settlements remain intact
-    import time
-    current_user.name = "Deleted User"
-    current_user.email = f"deleted_{current_user.id}_{int(time.time())}@deleted.local"
-    current_user.password_hash = "DELETED"
-    current_user.avatar_url = None
-    db.commit()
-    return {"success": True, "message": "Account deleted"}
-
-
-@router.patch("/me", response_model=UserResponse, status_code=status.HTTP_200_OK)
-def update_me(
-    payload: UserUpdateRequest,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-) -> UserResponse:
-    if payload.name is not None:
-        current_user.name = payload.name.strip()
-    if payload.avatar_url is not None:
-        current_user.avatar_url = payload.avatar_url
+    current_user.avatar_url = secure_url
     db.commit()
     db.refresh(current_user)
-    return UserResponse.model_validate(current_user)
+    return {"success": True, "avatar_url": secure_url}

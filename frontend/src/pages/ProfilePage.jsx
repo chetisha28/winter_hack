@@ -23,10 +23,30 @@ export default function ProfilePage() {
     }
   }, [user]);
 
-  const handlePhotoChange = (e) => {
+  const handlePhotoChange = async (e) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setAvatarUrl(URL.createObjectURL(file));
+    if (!file) return;
+    setAvatarUrl(URL.createObjectURL(file));
+
+    try {
+      const raw = (import.meta.env.API_URL || '/api/v1').replace(/\/+$/, '');
+      const base = raw.endsWith('/api/v1') ? raw : `${raw}/api/v1`;
+      const token = localStorage.getItem('splitmate_token');
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await fetch(`${base}/auth/me/avatar`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: formData,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.avatar_url) {
+          setAvatarUrl(data.avatar_url);
+        }
+      }
+    } catch {
+      // keep preview
     }
   };
 
