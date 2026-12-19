@@ -1,4 +1,4 @@
-const RAW_API_URL = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '');
+const RAW_API_URL = (import.meta.env.API_URL || '/api/v1').replace(/\/+$/, '');
 const API_BASE_URL = RAW_API_URL.endsWith('/api/v1')
   ? RAW_API_URL
   : `${RAW_API_URL}/api/v1`;

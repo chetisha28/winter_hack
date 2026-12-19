@@ -4,7 +4,7 @@ import { Eye, EyeOff, Mail, Lock, User, KeyRound } from 'lucide-react';
 import Logo from '../components/Logo';
 import { useAuth } from '../context/AuthContext';
 
-const RAW_API_URL = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '');
+const RAW_API_URL = (import.meta.env.API_URL || '/api/v1').replace(/\/+$/, '');
 const API_BASE = RAW_API_URL.endsWith('/api/v1') ? RAW_API_URL : `${RAW_API_URL}/api/v1`;
 
 async function postJson(path, body) {

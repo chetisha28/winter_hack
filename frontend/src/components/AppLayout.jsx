@@ -36,7 +36,7 @@ export default function AppLayout() {
 
   useEffect(() => {
     let active = true;
-    const raw = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '');
+    const raw = (import.meta.env.API_URL || '/api/v1').replace(/\/+$/, '');
     const base = raw.endsWith('/api/v1') ? raw : `${raw}/api/v1`;
     const token = getToken();
     fetch(`${base}/auth/notifications`, {
@@ -57,7 +57,7 @@ export default function AppLayout() {
   const unreadCount = notifications.filter((n) => n.unread).length;
   const markAllRead = async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
-    const raw = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '');
+    const raw = (import.meta.env.API_URL || '/api/v1').replace(/\/+$/, '');
     const base = raw.endsWith('/api/v1') ? raw : `${raw}/api/v1`;
     const token = getToken();
     try {

@@ -37,7 +37,7 @@ export default function SettlementsPage() {
 
   useEffect(() => {
     let active = true;
-    const raw = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '');
+    const raw = (import.meta.env.API_URL || '/api/v1').replace(/\/+$/, '');
     const base = raw.endsWith('/api/v1') ? raw : `${raw}/api/v1`;
     const token = getToken();
     fetch(`${base}/settlements`, {
@@ -133,7 +133,7 @@ export default function SettlementsPage() {
 
   const updateStatus = async (id, status) => {
     const item = transfers.find((t) => t.id === id);
-    const raw = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '');
+    const raw = (import.meta.env.API_URL || '/api/v1').replace(/\/+$/, '');
     const base = raw.endsWith('/api/v1') ? raw : `${raw}/api/v1`;
     const token = getToken();
     const headers = {
@@ -193,7 +193,7 @@ export default function SettlementsPage() {
 
       if (item?.settlementId) {
         try {
-          const raw = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/+$/, '');
+          const raw = (import.meta.env.API_URL || '/api/v1').replace(/\/+$/, '');
           const base = raw.endsWith('/api/v1') ? raw : `${raw}/api/v1`;
           const token = getToken();
           const formData = new FormData();
