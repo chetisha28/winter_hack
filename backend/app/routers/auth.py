@@ -5,7 +5,7 @@ from typing import Any
 
 import cloudinary
 import cloudinary.uploader
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
@@ -173,6 +173,7 @@ def delete_my_account(
 
 @router.post("/me/avatar", status_code=status.HTTP_200_OK)
 def upload_my_avatar(
+    request: Request,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -200,7 +201,8 @@ def upload_my_avatar(
         file.file.seek(0)
         with open(fpath, "wb") as out:
             out.write(file.file.read())
-        secure_url = f"http://127.0.0.1:8000/uploads/avatars/{fname}"
+        base_url = str(request.base_url).rstrip("/")
+        secure_url = f"{base_url}/uploads/avatars/{fname}"
 
     current_user.avatar_url = secure_url
     db.commit()
