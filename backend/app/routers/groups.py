@@ -141,7 +141,9 @@ def add_member(
         group = db.scalar(select(Group).where(Group.id == group_id))
         group_name = group.name if group else "a group"
         qs = urlencode({"mode": "signup", "email": invite_email, "invite": token})
-        invite_link = f"http://localhost:5174/login?{qs}"
+        import os
+        frontend_url = os.getenv("FRONTEND_URL", "https://winter-hack-eight.vercel.app").rstrip("/")
+        invite_link = f"{frontend_url}/login?{qs}"
         try:
             send_pending_invite_email(
                 invite_email, current_user.name, group_name, invite_link
