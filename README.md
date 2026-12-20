@@ -1,22 +1,43 @@
-# SplitMate
+# SplitMate — Share. Track. Settle.
 
-SplitMate is a full-stack group expense sharing and settlement application built to track shared bills, split costs cleanly, and settle balances with minimal transfers.
+A full-stack group expense splitting and smart settlement web application built with **React + Vite + Tailwind CSS** and **FastAPI + PostgreSQL + Upstash Redis**.
+
+---
+
+## Key Features
+
+- **Authentication & Security**
+  - Email + Password Sign Up / Login with JWT authentication
+  - **Passwordless OTP Login**, **Email Verification OTP** on Sign Up, and **Forgot Password OTP** (stored in **Upstash Redis** with 5-minute TTL, delivered via **Brevo**)
+  - Account Deletion that removes group memberships while preserving historical transactions
+- **Smart Group Management**
+  - Create groups, view real-time balances, and invite members via email
+  - **Pending Invite Flow**: Unregistered users receive an invite link, verify via OTP, and automatically join the group upon Sign Up
+- **Expense Tracking & Splitting**
+  - **Equal Split** & **Custom Split** calculators
+  - Real-time group activity feeds and automated email notifications on new splits
+- **Settlements & Payment Proof**
+  - Debt-minimized **Suggested Transfers**
+  - Role-based workflow: Payer marks **Done (Mark Paid)** → Receiver **Confirms Received** or **Asks for Screenshot**
+  - **Payment Screenshot Proof** uploaded to **Cloudinary** (with local fallback) and viewable in-app
+- **Notifications & UI**
+  - Per-user **RBAC Notification Bell** with unread badges and **Mark all read**
+  - Warm Ivory Light Mode & Obsidian-Emerald Dark Mode
+  - Responsive desktop sidebar + mobile bottom navigation
+
+---
 
 ## Tech Stack
 
-### Frontend (`frontend/`)
-- **React 19** + **Vite**
-- **React Router** (`react-router-dom` v7)
-- **Tailwind CSS** v4 (`@tailwindcss/vite`)
-- **Lucide React** icons
-
-### Backend (`backend/`)
-- **FastAPI** (`/api/v1`)
-- **PostgreSQL** (AWS RDS) via synchronous **SQLAlchemy 2.x** + **psycopg v3**
-- **Alembic** for database migrations
-- **Pydantic v2** & **Pydantic Settings**
-- **python-jose** (JWT) + **passlib[argon2]** (Argon2 password hashing)
-- **pytest** + **httpx2** for API tests
+| Layer | Technology |
+| --- | --- |
+| **Frontend** | React 19, Vite 6, Tailwind CSS v4, React Router v7, Lucide Icons |
+| **Backend** | FastAPI, SQLAlchemy, Alembic, Pydantic v2, Python 3.12 |
+| **Database** | PostgreSQL (AWS RDS) |
+| **Cache / OTP / State** | Upstash Redis (REST API) |
+| **Media Storage** | Cloudinary |
+| **Email Delivery** | Brevo SMTP API |
+| **Deployment** | Vercel (Frontend), Render / Docker (Backend) |
 
 ---
 
@@ -24,110 +45,52 @@ SplitMate is a full-stack group expense sharing and settlement application built
 
 ```text
 winter_hack/
-├── README.md
+├── backend/
+│   ├── app/
+│   │   ├── routers/         # auth, groups, expenses, settlements, dashboard
+│   │   ├── services/        # otp, redis, email, settlement logic
+│   │   ├── config.py
+│   │   ├── database.py
+│   │   ├── main.py
+│   │   ├── models.py
+│   │   └── schemas.py
+│   ├── alembic/             # Database migrations
+│   └── requirements.txt
 ├── frontend/
-└── backend/
-    ├── app/
-    │   ├── main.py
-    │   ├── database.py
-    │   ├── config.py
-    │   ├── models.py
-    │   ├── schemas.py
-    │   ├── routers/
-    │   │   ├── auth.py
-    │   │   ├── groups.py
-    │   │   ├── expenses.py
-    │   │   ├── settlements.py
-    │   │   └── dashboard.py
-    │   └── services/
-    │       └── settlement.py
-    ├── alembic/
-    ├── tests/
-    ├── requirements.txt
-    ├── .env
-    ├── .env.example
-    └── .gitignore
+│   ├── src/
+│   │   ├── api/             # API client & helpers
+│   │   ├── components/      # AppLayout, Logo
+│   │   ├── context/         # AuthContext, ThemeContext
+│   │   └── pages/           # Landing, Auth, Dashboard, Groups, AddExpense, Settlements, Profile
+│   ├── vercel.json
+│   └── package.json
+└── Dockerfile
 ```
 
 ---
 
-## Getting Started
+## Local Development
 
-### 1. Frontend Setup (`http://localhost:5173`)
+### 1. Backend
+```bash
+cd backend
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+API docs: `http://127.0.0.1:8000/docs`
 
+### 2. Frontend
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
+App URL: `http://localhost:5174`
 
-### 2. Backend Setup (`http://localhost:8000`)
-
-```powershell
-cd backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-```
-
-Copy `backend/.env.example` to `backend/.env` and set your PostgreSQL `DATABASE_URL` and `JWT_SECRET_KEY`:
-
-```env
-DATABASE_URL=postgresql+psycopg://USER:PASSWORD@HOST:5432/DBNAME
-DB_SSLMODE=require
-JWT_SECRET_KEY=your_long_random_secret
-JWT_ALGORITHM=HS256
-JWT_ACCESS_TOKEN_EXPIRE_MINUTES=1440
-```
-
-Run migrations and start the backend from `backend/`:
-
-```powershell
-.\.venv\Scripts\alembic.exe upgrade head
-.\.venv\Scripts\uvicorn.exe app.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-Health Check: `GET http://localhost:8000/api/v1/health`
-
-Run tests from `backend/`:
-
-```powershell
-.\.venv\Scripts\pytest.exe -v
-```
----
-
-### 3. Single-Container Docker Build (Backend + Frontend)
-
-Build the image from the repository root (`winter_hack/`):
-
+### 3. Docker
 ```bash
-docker build -t splitmate .
+docker build -t splitmate-app:v1 .
+docker run --rm --env-file backend/.env -p 8000:8000 splitmate-app:v1
 ```
-
-Run migrations (if needed) and start the app on port `8000` (passing your runtime secrets via `--env-file`):
-
-```bash
-docker run --rm --env-file backend/.env splitmate alembic upgrade head
-docker run -d --name splitmate-app -p 8000:8000 --env-file backend/.env splitmate
-```
-
-Once running, open `http://localhost:8000` for the React app and `http://localhost:8000/api/v1/health` for the API.
-
----
-
-### 3. Single-Container Docker Build (Backend + Frontend)
-
-Build the image from the repository root (`winter_hack/`):
-
-```bash
-docker build -t splitmate .
-```
-
-Run migrations (if needed) and start the app on port `8000` (passing your runtime secrets via `--env-file`):
-
-```bash
-docker run --rm --env-file backend/.env splitmate alembic upgrade head
-docker run -d --name splitmate-app -p 8000:8000 --env-file backend/.env splitmate
-```
-
-Once running, open `http://localhost:8000` for the React app and `http://localhost:8000/api/v1/health` for the API.
